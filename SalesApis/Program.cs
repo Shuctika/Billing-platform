@@ -84,11 +84,25 @@ builder.Services.AddScoped<
 builder.Services.AddScoped<
     IReceiptService,
     ReceiptService>();
+builder.Services.AddScoped<IProductService, ProductService>();
 
 // ProductService registration will be added
 // after completing Product CRUD.
-
+builder.Services.AddCors(options =>
+{
+    options.AddPolicy("AllowReactApp", policy =>
+    {
+        policy
+            .WithOrigins("http://localhost:5173")
+            .AllowAnyHeader()
+            .AllowAnyMethod();
+    });
+});
 var app = builder.Build();
+var mongoDbContext = app.Services
+    .GetRequiredService<MongoDbContext>();
+
+//await mongoDbContext.EnsureIndexesAsync();
 
 // ================= MIDDLEWARE =================
 
@@ -98,7 +112,9 @@ if (app.Environment.IsDevelopment())
 }
 
 app.UseHttpsRedirection();
+app.UseCors("AllowReactApp");
 
+app.UseAuthentication();
 app.UseAuthorization();
 
 app.MapControllers();

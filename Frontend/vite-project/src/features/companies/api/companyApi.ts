@@ -7,6 +7,7 @@ import type {
 
 export const getCompanies = async (): Promise<Company[]> => {
   const response = await axiosInstance.get<Company[]>("/companies");
+  console.log("Companies response:", response.data);
   return response.data;
 };
 

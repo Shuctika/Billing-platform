@@ -13,7 +13,7 @@ public class PublicInvoiceService(
     IPaymentSubmissionRepository paymentRepository,
     IReceiptRepository receiptRepository,
     IPaymentProofService proofService,
-    ICustomerRepository customerRepository
+    ICustomerRepository customerRepository,
     ILogger<PublicInvoiceService> logger)
     : IPublicInvoiceService
 {
@@ -334,9 +334,6 @@ public class PublicInvoiceService(
         return invoice;
     }
 
-
-    // ================= VALIDATE PAYMENT =================
-
     private static void ValidatePayment(
         SubmitPaymentDto dto)
     {
@@ -387,12 +384,7 @@ public class PublicInvoiceService(
                 "Transaction reference is too long.");
         }
 
-        if (string.IsNullOrWhiteSpace(dto.PayerName) ||
-            dto.PayerName.Length > 150)
-        {
-            throw new ArgumentException(
-                "Invalid payer name.");
-        }
+        
     }
 
 

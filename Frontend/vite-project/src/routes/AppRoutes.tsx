@@ -6,7 +6,6 @@ import CompaniesPage from "../features/companies/pages/CompaniesPage";
 
 // Temporary placeholders
 const Dashboard = () => <h1>Dashboard</h1>;
-const Companies = () => <h1>Companies</h1>;
 const Customers = () => <h1>Customers</h1>;
 const PublicInvoice = () => <h1>Public Invoice</h1>;
 const NotFound = () => <h1>Page Not Found</h1>;

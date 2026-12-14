@@ -138,4 +138,121 @@ public class ProductRepository(
             throw;
         }
     }
+    // CREATE PRODUCT
+    public Task CreateAsync(Product product)
+    {
+        return _products.InsertOneAsync(product);
+    }
+
+    // GET ALL ACTIVE PRODUCTS
+    public async Task<List<Product>> GetAllAsync(
+        string companyId)
+    {
+        return await _products
+            .Find(x =>
+                x.CompanyId == companyId &&
+                x.IsActive)
+            .SortBy(x => x.Name)
+            .ToListAsync();
+    }
+
+    // CHECK DUPLICATE PRODUCT CODE
+    public async Task<bool> ExistsByProductCodeAsync(
+        string companyId,
+        string productCode,
+        string? excludeProductId = null)
+    {
+        var filter = Builders<Product>.Filter.Where(x =>
+            x.CompanyId == companyId &&
+            x.ProductCode == productCode
+        );
+
+        if (excludeProductId != null)
+        {
+            filter &= Builders<Product>.Filter.Ne(
+                x => x.Id,
+                excludeProductId
+            );
+        }
+
+        return await _products.Find(filter).AnyAsync();
+    }
+
+    // UPDATE PRODUCT
+    public async Task<bool> UpdateAsync(Product product)
+    {
+        var filter = Builders<Product>.Filter.Where(x =>
+            x.CompanyId == product.CompanyId &&
+            x.Id == product.Id &&
+            x.IsActive
+        );
+
+        var update = Builders<Product>.Update
+            .Set(x => x.Name, product.Name)
+            .Set(x => x.ProductCode, product.ProductCode)
+            .Set(x => x.Description, product.Description)
+            .Set(x => x.ItemType, product.ItemType)
+            .Set(x => x.AccountCode, product.AccountCode)
+            .Set(x => x.UnitPrice, product.UnitPrice)
+            .Set(x => x.TaxRate, product.TaxRate)
+            .Set(x => x.NormalizedName, product.NormalizedName)
+            .Set(x => x.UpdatedAt, DateTime.UtcNow);
+
+        var result = await _products.UpdateOneAsync(
+            filter,
+            update
+        );
+
+        return result.MatchedCount > 0;
+    }
+
+    // DEACTIVATE PRODUCT
+    public async Task<bool> DeactivateAsync(
+        string companyId,
+        string productId)
+    {
+        var filter = Builders<Product>.Filter.Where(x =>
+            x.CompanyId == companyId &&
+            x.Id == productId &&
+            x.IsActive
+        );
+
+        var update = Builders<Product>.Update
+            .Set(x => x.IsActive, false)
+            .Set(x => x.UpdatedAt, DateTime.UtcNow);
+
+        var result = await _products.UpdateOneAsync(
+            filter,
+            update
+        );
+
+        return result.ModifiedCount > 0;
+    }
+
+    public async Task<bool> ExistsByNormalizedNameAsync(
+    string companyId,
+    string normalizedName,
+    string? excludeProductId = null)
+    {
+        var filter = Builders<Product>.Filter.And(
+            Builders<Product>.Filter.Eq(
+                x => x.CompanyId,
+                companyId
+            ),
+            Builders<Product>.Filter.Eq(
+                x => x.NormalizedName,
+                normalizedName
+            )
+        );
+
+        if (excludeProductId != null)
+        {
+            filter &= Builders<Product>.Filter.Ne(
+                x => x.Id,
+                excludeProductId
+            );
+        }
+
+        return await _products.Find(filter).AnyAsync();
+    }
 }

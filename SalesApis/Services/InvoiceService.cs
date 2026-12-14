@@ -868,11 +868,12 @@ public class InvoiceService(
         );
     }
 
+
     private async Task<Product> ResolveProductAsync(
-    string companyId,
-    CreateInvoiceItemDto dto)
+        string companyId,
+        CreateInvoiceItemDto dto)
     {
-        // 1. Validate item values
+        // 1. Validate invoice-specific values
 
         ValidateItemValues(
             dto.Quantity,
@@ -887,7 +888,7 @@ public class InvoiceService(
             );
         }
 
-        // 2. If ProductId is provided, retrieve existing product
+        // 2. Existing product: retrieve it from the company
 
         if (!string.IsNullOrWhiteSpace(dto.ProductId))
         {
@@ -897,28 +898,35 @@ public class InvoiceService(
             );
         }
 
-        // 3. Validate product name
+        // 3. New product: validate required information
 
         if (string.IsNullOrWhiteSpace(dto.ProductName))
         {
             throw new ArgumentException(
-                "ProductId or ProductName is required."
+                "Product name is required when creating a new product."
             );
         }
 
         if (!Enum.IsDefined(dto.ItemType))
         {
-            throw new ArgumentException("Invalid item type.");
+            throw new ArgumentException(
+                "Invalid item type."
+            );
         }
-        var productId = ObjectId.GenerateNewId().ToString();
+
+        var normalizedName = dto.ProductName
+            .Trim()
+            .ToUpperInvariant();
+
+        // 4. Create the Product document.
+        // BaseEntity automatically generates its ID.
 
         var product = new Product
         {
-            Id = productId,
             CompanyId = companyId,
             Name = dto.ProductName.Trim(),
-            NormalizedName = dto.ProductName.Trim().ToUpperInvariant(),
-            ProductCode = $"PRD-{productId}",
+            NormalizedName = normalizedName,
+            ProductCode = $"PRD-{ObjectId.GenerateNewId()}",
             Description = dto.Description?.Trim(),
             ItemType = dto.ItemType,
             AccountCode = dto.AccountCode.Trim(),
@@ -927,6 +935,9 @@ public class InvoiceService(
             IsActive = true
         };
 
+        // 5. Reuse an existing product if another request
+        // has already created the same company product.
+        product.ProductCode = $"PRD-{product.Id}";
         var resolvedProduct =
             await _products.GetOrCreateAsync(product);
 
@@ -939,6 +950,7 @@ public class InvoiceService(
 
         return resolvedProduct;
     }
+
 
     private static string GeneratePublicToken()
     {

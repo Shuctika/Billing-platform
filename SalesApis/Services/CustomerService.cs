@@ -12,7 +12,6 @@ public class CustomerService(
     private readonly ICompanyRepository _companies =
         companyRepository;
 
-    // CREATE CUSTOMER
     public async Task<CustomerResponseDto> CreateAsync(
         string companyId,
         CreateCustomerDto dto)
@@ -46,7 +45,6 @@ public class CustomerService(
         return MapToDto(customer);
     }
 
-    // GET ALL CUSTOMERS
     public async Task<List<CustomerResponseDto>> GetAllAsync(
         string companyId)
     {
@@ -58,7 +56,6 @@ public class CustomerService(
         return customers.Select(MapToDto).ToList();
     }
 
-    // GET CUSTOMER BY ID
     public async Task<CustomerResponseDto?> GetByIdAsync(
         string companyId,
         string customerId)
@@ -77,7 +74,6 @@ public class CustomerService(
             : MapToDto(customer);
     }
 
-    // UPDATE CUSTOMER
     public async Task<bool> UpdateAsync(
         string companyId,
         string customerId,
@@ -117,7 +113,6 @@ public class CustomerService(
         return await _customers.UpdateAsync(customer);
     }
 
-    // DEACTIVATE CUSTOMER
     public async Task<bool> DeactivateAsync(
         string companyId,
         string customerId)
@@ -132,7 +127,6 @@ public class CustomerService(
         );
     }
 
-    // VALIDATE SELLER COMPANY
     private async Task ValidateCompanyAsync(string companyId)
     {
         ValidateObjectId(companyId, nameof(companyId));
@@ -147,7 +141,6 @@ public class CustomerService(
         }
     }
 
-    // VALIDATE MONGODB OBJECT ID
     private static void ValidateObjectId(
     string id,
     string fieldName)
@@ -160,7 +153,6 @@ public class CustomerService(
         }
     }
 
-    // NORMALIZE EMAIL
     private static string? NormalizeEmail(string? email)
     {
         return string.IsNullOrWhiteSpace(email)
@@ -168,7 +160,6 @@ public class CustomerService(
             : email.Trim().ToLowerInvariant();
     }
 
-    // ENTITY TO RESPONSE DTO
     private static CustomerResponseDto MapToDto(
         Customer customer)
     {

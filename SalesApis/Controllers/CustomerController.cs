@@ -26,7 +26,7 @@ namespace SalesApis.Controllers
                 new
                 {
                     companyId,
-                    invoiceId = customer.Id
+                    customerId = customer.Id
                 },
                 customer
             );
