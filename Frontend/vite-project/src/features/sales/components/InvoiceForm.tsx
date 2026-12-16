@@ -1,5 +1,21 @@
-
 import { useEffect, useState } from "react";
+import { useForm, useFieldArray, Controller, useWatch } from "react-hook-form";
+
+import {
+  updateInvoice,
+  addInvoiceItem,
+  updateInvoiceItem,
+  removeInvoiceItem,
+} from "../api/invoiceApi";
+
+import type { InvoiceItemResponse } from "../types/invoiceTypes";
+import { zodResolver } from "@hookform/resolvers/zod";
+
+import {
+  invoiceSchema,
+  type InvoiceFormValues,
+  type InvoiceItemFormValues,
+} from "../../../schemas/invoiceSchema";
 
 import {
   Alert,
@@ -7,7 +23,6 @@ import {
   Box,
   Button,
   CircularProgress,
-  Collapse,
   Divider,
   MenuItem,
   Paper,
@@ -17,10 +32,7 @@ import {
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
-import {
-  getInvoiceById,
-  getNextInvoiceNumber,
-} from "../api/invoiceApi";
+import { getInvoiceById, getNextInvoiceNumber } from "../api/invoiceApi";
 
 import { useCustomers } from "../hooks/useCustomers";
 import { useProducts } from "../hooks/useProducts";
@@ -28,6 +40,7 @@ import { useCreateInvoice } from "../hooks/useCreateInvoice";
 
 import type { CreateInvoiceDto } from "../types/invoiceTypes";
 import type { ItemType } from "../types/productTypes";
+import axios from "axios";
 
 // --------------------------------------------------
 // TYPES
@@ -53,18 +66,6 @@ interface ProductOption {
   isActive: boolean;
 }
 
-interface InvoiceItemForm {
-  id: string;
-  productId: string | null;
-  itemName: string;
-  itemType: ItemType;
-  description: string;
-  accountCode: string;
-  quantity: number;
-  unitPrice: number;
-  taxRate: number;
-}
-
 interface NewCustomerForm {
   name: string;
   email: string;
@@ -85,8 +86,7 @@ const formatCurrency = (amount: number, currency: string) =>
     currency,
   }).format(amount);
 
-const toDateInputValue = (date?: string) =>
-  date ? date.slice(0, 10) : "";
+const toDateInputValue = (date?: string) => (date ? date.slice(0, 10) : "");
 
 const emptyCustomer: NewCustomerForm = {
   name: "",
@@ -99,10 +99,31 @@ const emptyCustomer: NewCustomerForm = {
 const getItemType = (value: string | number): ItemType => {
   const normalizedValue = String(value).toLowerCase();
 
-  return normalizedValue === "service" || normalizedValue === "2"
-    ? 2
-    : 1;
+  return normalizedValue === "service" || normalizedValue === "2" ? 2 : 1;
 };
+
+const defaultInvoiceValues: InvoiceFormValues = {
+  customerId: "",
+  isNewCustomer: false,
+  newCustomer: emptyCustomer,
+  purchaseDate: "",
+  dueDate: "",
+  currency: "INR",
+  notes: "",
+  items: [],
+};
+
+const createDefaultInvoiceItem = (): InvoiceItemFormValues => ({
+  invoiceItemId: "",
+  productId: null,
+  itemName: "",
+  itemType: 1,
+  description: "",
+  accountCode: "",
+  quantity: 1,
+  unitPrice: 0,
+  taxRate: 0,
+});
 
 // --------------------------------------------------
 // COMPONENT
@@ -155,10 +176,7 @@ const InvoiceForm = ({
   // FETCH NEXT INVOICE NUMBER
   // ------------------------------------------------
 
-  const {
-    data: nextInvoiceNumber,
-    isLoading: numberLoading,
-  } = useQuery({
+  const { data: nextInvoiceNumber, isLoading: numberLoading } = useQuery({
     queryKey: ["nextInvoiceNumber", companyId],
     queryFn: () => getNextInvoiceNumber(companyId),
     enabled: mode === "create",
@@ -170,408 +188,292 @@ const InvoiceForm = ({
 
   const createInvoiceMutation = useCreateInvoice(companyId);
 
-  // ------------------------------------------------
-  // FORM STATE
-  // ------------------------------------------------
+  //form validation
 
-  const [customerId, setCustomerId] = useState("");
-  const [isAddingCustomer, setIsAddingCustomer] = useState(false);
+  const handleAddItem = () => {
+    const items = getValues("items");
+    const lastItem = items[items.length - 1];
 
-  const [newCustomer, setNewCustomer] =
-    useState<NewCustomerForm>(emptyCustomer);
-
-  const [purchaseDate, setPurchaseDate] = useState("");
-  const [dueDate, setDueDate] = useState("");
-  const [currency, setCurrency] = useState("INR");
-  const [notes, setNotes] = useState("");
-
-  const [items, setItems] = useState<InvoiceItemForm[]>([]);
-
-  const [errors, setErrors] = useState<Record<string, string>>({});
-  const [submitError, setSubmitError] = useState("");
-
-  // ------------------------------------------------
-  // POPULATE FORM
-  // ------------------------------------------------
-
-  useEffect(() => {
-    if (mode === "create") {
-      setCustomerId("");
-      setIsAddingCustomer(false);
-      setNewCustomer({ ...emptyCustomer });
-
-      setPurchaseDate("");
-      setDueDate("");
-      setCurrency("INR");
-      setNotes("");
-
-      setItems([]);
-      setErrors({});
-      setSubmitError("");
-
+    if (!lastItem) {
+      append(createDefaultInvoiceItem());
       return;
     }
 
-    if (mode === "edit" && invoice) {
-      setCustomerId(invoice.customerId);
-      setIsAddingCustomer(false);
+    // Prevent adding another panel if the current last panel is empty.
+    const isLastItemEmpty =
+      !lastItem.itemName.trim() &&
+      !lastItem.description.trim() &&
+      !lastItem.accountCode.trim() &&
+      lastItem.unitPrice === 0;
 
-      setPurchaseDate(toDateInputValue(invoice.purchaseDate));
-      setDueDate(toDateInputValue(invoice.dueDate));
-      setCurrency(invoice.currency);
-      setNotes(invoice.notes ?? "");
-
-      setItems(
-        invoice.items.map((item) => ({
-          id: item.id,
-          productId: item.productId || null,
-          itemName: item.itemName ?? "",
-          itemType: getItemType(item.itemType ?? "Product"),
-          description: item.description ?? "",
-          accountCode: item.accountCode ?? "",
-          quantity: item.quantity,
-          unitPrice: item.unitPrice,
-          taxRate: item.taxRate,
-        }))
-      );
+    if (isLastItemEmpty) {
+      return;
     }
-  }, [mode, invoice]);
 
-  // ------------------------------------------------
-  // CUSTOMER HANDLERS
-  // ------------------------------------------------
+    append(createDefaultInvoiceItem());
+  };
+
+  const handleRemoveItem = (index: number) => {
+    remove(index);
+  };
+
+  const {
+    control,
+    handleSubmit,
+    reset,
+    resetField,
+    setValue,
+    getValues,
+    formState: { errors, isSubmitting },
+  } = useForm<InvoiceFormValues>({
+    resolver: zodResolver(invoiceSchema),
+    defaultValues: defaultInvoiceValues,
+    mode: "onBlur",
+    reValidateMode: "onChange",
+  });
+
+  const { fields, append, remove } = useFieldArray({
+    control,
+    name: "items",
+  });
+
+  const customerId = useWatch({
+    control,
+    name: "customerId",
+  });
+
+  const selectedCustomer = customers.find(
+    (customer) => customer.id === customerId,
+  );
+  const isNewCustomer = useWatch({
+    control,
+    name: "isNewCustomer",
+  });
+
+  const watchedItems =
+    useWatch({
+      control,
+      name: "items",
+    }) ?? [];
+
+  const currency = useWatch({
+    control,
+    name: "currency",
+  });
+
+  //calculationss
+
+  const subTotal = watchedItems.reduce(
+    (total, item) => total + item.quantity * item.unitPrice,
+    0,
+  );
+
+  const taxAmount = watchedItems.reduce(
+    (total, item) =>
+      total + (item.quantity * item.unitPrice * item.taxRate) / 100,
+    0,
+  );
+
+  const totalAmount = subTotal + taxAmount;
 
   const handleAddNewCustomer = () => {
-    setCustomerId("");
-    setIsAddingCustomer(true);
-    setNewCustomer({ ...emptyCustomer });
+    setValue("isNewCustomer", true, {
+      shouldDirty: true,
+    });
 
-    setErrors({});
-    setSubmitError("");
+    setValue("customerId", "", {
+      shouldDirty: true,
+      shouldValidate: true,
+    });
+
+    resetField("newCustomer");
   };
 
   const handleRemoveNewCustomer = () => {
-    setIsAddingCustomer(false);
-    setNewCustomer({ ...emptyCustomer });
+    setValue("isNewCustomer", false, {
+      shouldDirty: true,
+    });
 
-    setErrors({});
-    setSubmitError("");
+    resetField("newCustomer");
   };
 
   const handleCustomerChange = (value: string) => {
-    setCustomerId(value);
-    setIsAddingCustomer(false);
-    setNewCustomer({ ...emptyCustomer });
+    setValue("customerId", value, {
+      shouldDirty: true,
+      shouldValidate: true,
+    });
 
-    setErrors((current) => ({
-      ...current,
-      customerId: "",
-    }));
+    setValue("isNewCustomer", false, {
+      shouldDirty: true,
+    });
 
-    setSubmitError("");
+    resetField("newCustomer");
   };
 
-  const handleNewCustomerChange = (
-    field: keyof NewCustomerForm,
-    value: string
+  const handleProductSelection = (
+    index: number,
+    product: ProductOption | null,
   ) => {
-    setNewCustomer((current) => ({
-      ...current,
-      [field]: value,
-    }));
+    const prefix = `items.${index}` as const;
 
-    setErrors((current) => ({
-      ...current,
-      [field]: "",
-    }));
-
-    setSubmitError("");
-  };
-
-  // ------------------------------------------------
-  // ITEM HANDLERS
-  // ------------------------------------------------
-
-  const handleAddItem = () => {
-    setItems((current) => [
-      ...current,
-      {
-        id: crypto.randomUUID(),
-        productId: null,
-        itemName: "",
-        itemType: 1,
-        description: "",
-        accountCode: "",
-        quantity: 1,
-        unitPrice: 0,
-        taxRate: 0,
-      },
-    ]);
-
-    setErrors((current) => ({
-      ...current,
-      items: "",
-    }));
-  };
-
-  const handleRemoveItem = (itemId: string) => {
-    setItems((current) =>
-      current.filter((item) => item.id !== itemId)
-    );
-  };
-
-  const handleItemChange = (
-    itemId: string,
-    field:
-      | "itemName"
-      | "quantity"
-      | "unitPrice"
-      | "taxRate"
-      | "description"
-      | "accountCode",
-    value: string | number
-  ) => {
-    setItems((current) =>
-      current.map((item) =>
-        item.id === itemId
-          ? {
-              ...item,
-              [field]: value,
-
-              // Typing a new name means this is no longer
-              // the previously selected product.
-              ...(field === "itemName"
-                ? { productId: null }
-                : {}),
-            }
-          : item
-      )
-    );
-
-    setErrors((current) => ({
-      ...current,
-      items: "",
-    }));
-  };
-
-  const handleItemTypeChange = (
-    itemId: string,
-    value: string | number
-  ) => {
-    setItems((current) =>
-      current.map((item) =>
-        item.id === itemId
-          ? {
-              ...item,
-              itemType: getItemType(value),
-            }
-          : item
-      )
-    );
-  };
-
-  // ------------------------------------------------
-  // PRODUCT HANDLERS
-  // ------------------------------------------------
-
-  const handleProductChange = (
-    itemId: string,
-    value: ProductOption | null
-  ) => {
-    setItems((current) =>
-      current.map((item) => {
-        if (item.id !== itemId) {
-          return item;
-        }
-
-        if (!value) {
-          return {
-            ...item,
-            productId: null,
-            itemName: "",
-            itemType: 1,
-            description: "",
-            accountCode: "",
-            unitPrice: 0,
-            taxRate: 0,
-          };
-        }
-
-        return {
-          ...item,
-          productId: value.id,
-          itemName: value.name,
-          itemType: getItemType(value.itemType),
-          description: value.description ?? "",
-          accountCode: value.accountCode,
-          unitPrice: value.unitPrice,
-          taxRate: value.taxRate,
-        };
-      })
-    );
-
-    setErrors((current) => ({
-      ...current,
-      items: "",
-    }));
-  };
-
-  // ------------------------------------------------
-  // FORM VALIDATION
-  // ------------------------------------------------
-
-  const validateForm = () => {
-    const validationErrors: Record<string, string> = {};
-
-    // Customer validation
-
-    if (isAddingCustomer) {
-      if (!newCustomer.name.trim()) {
-        validationErrors.name = "Customer name is required.";
-      }
-
-      if (!newCustomer.billingAddress.trim()) {
-        validationErrors.billingAddress =
-          "Billing address is required.";
-      }
-
-      const email = newCustomer.email.trim();
-
-      if (
-        email &&
-        !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
-      ) {
-        validationErrors.email =
-          "Enter a valid email address.";
-      }
-    } else if (!customerId) {
-      validationErrors.customerId =
-        "Please select a customer.";
-    }
-
-    // Date validation
-
-    if (!purchaseDate) {
-      validationErrors.purchaseDate =
-        "Invoice date is required.";
-    }
-
-    if (!dueDate) {
-      validationErrors.dueDate =
-        "Due date is required.";
-    }
-
-    if (purchaseDate && dueDate && dueDate < purchaseDate) {
-      validationErrors.dueDate =
-        "Due date cannot be earlier than invoice date.";
-    }
-
-    // Item validation
-
-    // Item validation
-
-if (items.length === 0) {
-  validationErrors.items = "Please add at least one invoice item.";
-} else {
-  items.forEach((item, index) => {
-    const itemNumber = index + 1;
-    const invalidFields: string[] = [];
-
-    if (!item.itemName.trim()) {
-      invalidFields.push("Product / Service Name");
-    }
-
-    if (item.itemType !== 1 && item.itemType !== 2) {
-      invalidFields.push("Item Type");
-    }
-
-    if (!item.accountCode.trim()) {
-      invalidFields.push("Account Code");
-    }
-
-    if (!Number.isFinite(item.quantity) || item.quantity <= 0) {
-      invalidFields.push("Quantity");
-    }
-
-    if (!Number.isFinite(item.unitPrice) || item.unitPrice < 0) {
-      invalidFields.push("Unit Price");
-    }
-
-    if (
-      !Number.isFinite(item.taxRate) ||
-      item.taxRate < 0 ||
-      item.taxRate > 100
-    ) {
-      invalidFields.push("Tax Rate");
-    }
-
-    if (invalidFields.length > 0) {
-      validationErrors.items =
-        `Item ${itemNumber}: Please check ${invalidFields.join(", ")}.`;
-    }
-  });
-}
-
-    setErrors(validationErrors);
-
-    return Object.keys(validationErrors).length === 0;
-  };
-
-  // ------------------------------------------------
-  // SUBMIT
-  // ------------------------------------------------
-
-  const handleSubmit = async (action: SubmitAction) => {
-    setSubmitError("");
-
-    if (mode !== "create") {
-      setSubmitError(
-        "Invoice editing has not been connected yet."
-      );
+    if (!product) {
+      setValue(`${prefix}.productId`, null);
+      setValue(`${prefix}.itemName`, "");
+      setValue(`${prefix}.itemType`, 1);
+      setValue(`${prefix}.description`, "");
+      setValue(`${prefix}.accountCode`, "");
+      setValue(`${prefix}.unitPrice`, 0);
+      setValue(`${prefix}.taxRate`, 0);
       return;
     }
 
-    if (!validateForm()) {
-      return;
-    }
+    setValue(`${prefix}.productId`, product.id, {
+      shouldDirty: true,
+    });
+
+    setValue(`${prefix}.itemName`, product.name, {
+      shouldDirty: true,
+      shouldValidate: true,
+    });
+
+    setValue(`${prefix}.itemType`, getItemType(product.itemType));
+
+    setValue(`${prefix}.description`, product.description ?? "");
+
+    setValue(`${prefix}.accountCode`, product.accountCode);
+    setValue(`${prefix}.unitPrice`, product.unitPrice);
+    setValue(`${prefix}.taxRate`, product.taxRate);
+  };
+
+  const saveInvoice = async (
+    values: InvoiceFormValues,
+    action: "list" | "new",
+  ) => {
+    setSubmitError("");
 
     try {
-      const invoiceData: CreateInvoiceDto = {
-        ...(isAddingCustomer
-          ? {
-              newCustomer: {
-                name: newCustomer.name.trim(),
-                email: newCustomer.email.trim() || undefined,
-                phone: newCustomer.phone.trim() || undefined,
-                gstNumber:
-                  newCustomer.gstNumber.trim() || undefined,
-                billingAddress:
-                  newCustomer.billingAddress.trim(),
-              },
+      // =========================================
+      // EDIT EXISTING INVOICE
+      // =========================================
+
+      if (mode === "edit") {
+        if (!invoice || !invoiceId) {
+          throw new Error("Invoice details are not available.");
+        }
+
+        // 1. Update invoice details.
+        const updatedInvoice = await updateInvoice(companyId, invoiceId, {
+          customerId: values.customerId,
+          purchaseDate: values.purchaseDate,
+          dueDate: values.dueDate,
+          currency: values.currency,
+          notes: values.notes,
+          version: invoice.version,
+        });
+        console.log("UPDATED RESPONSE:", updatedInvoice);
+
+        let currentVersion = updatedInvoice.version;
+
+        // 2. Identify removed items.
+        const currentItemIds = new Set(
+          values.items.map((item) => item.invoiceItemId).filter(Boolean),
+        );
+
+        const removedItems = invoice.items.filter(
+          (item) => !currentItemIds.has(item.id),
+        );
+
+        // 3. Remove deleted items.
+        for (const item of removedItems) {
+          const response = await removeInvoiceItem(
+            companyId,
+            invoiceId,
+            item.id,
+            currentVersion,
+          );
+
+          currentVersion = response.version;
+        }
+
+        // 4. Update existing items or add new items.
+        for (const item of values.items) {
+          const itemData = {
+            productId: item.productId || undefined,
+            productName: item.itemName,
+            itemType: item.itemType,
+            description: item.description,
+            accountCode: item.accountCode,
+            quantity: item.quantity,
+            unitPrice: item.unitPrice,
+            taxRate: item.taxRate,
+          };
+
+          if (item.invoiceItemId) {
+            const originalItem = invoice.items.find(
+              (original) => original.id === item.invoiceItemId,
+            );
+
+            // Update only if the item has changed.
+            if (originalItem && hasItemChanged(item, originalItem)) {
+              const response = await updateInvoiceItem(
+                companyId,
+                invoiceId,
+                item.invoiceItemId,
+                {
+                  ...itemData,
+                  version: currentVersion,
+                },
+              );
+
+              currentVersion = response.version;
             }
-          : {
-              customerId,
-            }),
+          } else {
+            // Add new item.
+            const response = await addInvoiceItem(companyId, invoiceId, {
+              ...itemData,
+              version: currentVersion,
+            });
 
-        purchaseDate,
-        dueDate,
-        currency,
-        notes: notes.trim() || undefined,
+            currentVersion = response.version;
+          }
+        }
 
-        items: items.map((item) => ({
-          // Existing product: send ProductId.
-          // New product: leave ProductId undefined.
+        // 5. Refresh cached data.
+        await Promise.all([
+          queryClient.invalidateQueries({
+            queryKey: ["invoices", companyId],
+          }),
 
+          queryClient.invalidateQueries({
+            queryKey: ["invoice", companyId, invoiceId],
+          }),
+        ]);
+
+        // 6. Navigate back to invoice list.
+        onSuccess();
+        return;
+      }
+
+      // =========================================
+      // CREATE NEW INVOICE
+      // =========================================
+
+      const invoiceData: CreateInvoiceDto = {
+        ...(values.isNewCustomer
+          ? { newCustomer: values.newCustomer }
+          : { customerId: values.customerId }),
+
+        purchaseDate: values.purchaseDate,
+        dueDate: values.dueDate,
+        currency: values.currency,
+        notes: values.notes,
+
+        items: values.items.map((item) => ({
           productId: item.productId || undefined,
-
-          productName: item.itemName.trim(),
+          productName: item.itemName,
           itemType: item.itemType,
-
-          description:
-            item.description.trim() || undefined,
-
-          accountCode: item.accountCode.trim(),
-
+          description: item.description,
+          accountCode: item.accountCode,
           quantity: item.quantity,
           unitPrice: item.unitPrice,
           taxRate: item.taxRate,
@@ -580,70 +482,142 @@ if (items.length === 0) {
 
       await createInvoiceMutation.mutateAsync(invoiceData);
 
-      await queryClient.invalidateQueries({
-        queryKey: ["invoices", companyId],
-      });
+      await Promise.all([
+        queryClient.invalidateQueries({
+          queryKey: ["invoices", companyId],
+        }),
 
-      await queryClient.invalidateQueries({
-        queryKey: ["customers", companyId],
-      });
+        queryClient.invalidateQueries({
+          queryKey: ["customers", companyId],
+        }),
 
-      await queryClient.invalidateQueries({
-        queryKey: ["products", companyId],
-      });
+        queryClient.invalidateQueries({
+          queryKey: ["products", companyId],
+        }),
 
-      await queryClient.invalidateQueries({
-        queryKey: ["nextInvoiceNumber", companyId],
-      });
+        queryClient.invalidateQueries({
+          queryKey: ["nextInvoiceNumber", companyId],
+        }),
+      ]);
 
       if (action === "list") {
         onSuccess();
         return;
       }
 
-      // Reset form for Save & New
-
-      setCustomerId("");
-      setIsAddingCustomer(false);
-      setNewCustomer({ ...emptyCustomer });
-
-      setPurchaseDate("");
-      setDueDate("");
-      setCurrency("INR");
-      setNotes("");
-
-      setItems([]);
-      setErrors({});
-      setSubmitError("");
+      reset(defaultInvoiceValues);
     } catch (error) {
       console.error("Failed to save invoice:", error);
 
-      setSubmitError(
-        error instanceof Error
-          ? error.message
-          : "Failed to save invoice. Please try again."
-      );
+      // Refresh data because some earlier requests
+      // might already have succeeded.
+      if (mode === "edit" && invoiceId) {
+        await Promise.all([
+          queryClient.invalidateQueries({
+            queryKey: ["invoice", companyId, invoiceId],
+          }),
+
+          queryClient.invalidateQueries({
+            queryKey: ["invoices", companyId],
+          }),
+        ]);
+      }
+
+      if (axios.isAxiosError(error)) {
+        console.error("API error:", error.response?.data);
+        console.error("Status:", error.response?.status);
+
+        setSubmitError(
+          error.response?.data?.message ??
+            error.response?.data?.title ??
+            "Invoice update failed.",
+        );
+      } else {
+        console.error("Unexpected error:", error);
+
+        setSubmitError(
+          error instanceof Error ? error.message : "Something went wrong.",
+        );
+      }
     }
   };
 
+  const handleInvoiceSubmit = (action: SubmitAction) => {
+    return () => {
+      handleSubmit((values) => saveInvoice(values, action))();
+    };
+  };
+
   // ------------------------------------------------
-  // CALCULATE TOTALS
+  // Update Item has changed
+  // ------------------------------------------------
+  const hasItemChanged = (
+    current: InvoiceItemFormValues,
+    original: InvoiceItemResponse,
+  ): boolean => {
+    return (
+      current.productId !== original.productId ||
+      current.itemName !== original.itemName ||
+      current.itemType !== Number(original.itemType) ||
+      current.description !== (original.description ?? "") ||
+      current.accountCode !== original.accountCode ||
+      current.quantity !== original.quantity ||
+      current.unitPrice !== original.unitPrice ||
+      current.taxRate !== original.taxRate
+    );
+  };
+
+  // ------------------------------------------------
+  // FORM STATE
   // ------------------------------------------------
 
-  const subTotal = items.reduce(
-    (total, item) =>
-      total + item.quantity * item.unitPrice,
-    0
-  );
+  const [submitError, setSubmitError] = useState("");
 
-  const taxAmount = items.reduce(
-    (total, item) =>
-      total +
-      (item.quantity * item.unitPrice * item.taxRate) / 100,
-    0
-  );
+  // ------------------------------------------------
+  // POPULATE FORM
+  // ------------------------------------------------
 
-  const totalAmount = subTotal + taxAmount;
+  useEffect(() => {
+    if (mode === "create") {
+      reset(defaultInvoiceValues);
+      setSubmitError("");
+      return;
+    }
+
+    if (mode === "edit" && invoice) {
+      const supportedCurrencies = ["INR", "USD", "GBP", "EUR"] as const;
+
+      const currency = supportedCurrencies.includes(
+        invoice.currency as (typeof supportedCurrencies)[number],
+      )
+        ? (invoice.currency as InvoiceFormValues["currency"])
+        : "INR";
+
+      reset({
+        ...defaultInvoiceValues,
+
+        customerId: invoice.customerId,
+        purchaseDate: toDateInputValue(invoice.purchaseDate),
+        dueDate: toDateInputValue(invoice.dueDate),
+        currency,
+        notes: invoice.notes ?? "",
+
+        items: invoice.items.map((item) => ({
+          invoiceItemId: item.id,
+          productId: item.productId || null,
+          itemName: item.itemName ?? "",
+          itemType: getItemType(item.itemType ?? "Product"),
+          description: item.description ?? "",
+          accountCode: item.accountCode ?? "",
+          quantity: item.quantity,
+          unitPrice: item.unitPrice,
+          taxRate: item.taxRate,
+        })),
+      });
+
+      setSubmitError("");
+    }
+  }, [mode, invoice, reset]);
 
   // ------------------------------------------------
   // LOADING STATE
@@ -689,9 +663,7 @@ if (items.length === 0) {
   if (mode === "edit" && (invoiceError || !invoice)) {
     return (
       <Paper sx={{ p: 3 }}>
-        <Alert severity="error">
-          Failed to load invoice details.
-        </Alert>
+        <Alert severity="error">Failed to load invoice details.</Alert>
 
         <Button onClick={onCancel} sx={{ mt: 2 }}>
           Back
@@ -766,68 +738,71 @@ if (items.length === 0) {
           label="Invoice Number"
           value={
             mode === "create"
-              ? nextInvoiceNumber ?? ""
-              : invoice?.invoiceNumber ?? ""
+              ? (nextInvoiceNumber ?? "")
+              : (invoice?.invoiceNumber ?? "")
           }
           disabled
           fullWidth
         />
 
-        <TextField
-          label="Invoice Date"
-          type="date"
-          value={purchaseDate}
-          onChange={(event) => {
-            setPurchaseDate(event.target.value);
-
-            setErrors((current) => ({
-              ...current,
-              purchaseDate: "",
-            }));
-          }}
-          slotProps={{
-            inputLabel: { shrink: true },
-          }}
-          error={Boolean(errors.purchaseDate)}
-          helperText={errors.purchaseDate}
-          fullWidth
-          required
+        <Controller
+          name="purchaseDate"
+          control={control}
+          render={({ field, fieldState: { error } }) => (
+            <TextField
+              {...field}
+              label="Invoice Date"
+              type="date"
+              slotProps={{
+                inputLabel: { shrink: true },
+              }}
+              error={!!error}
+              helperText={error?.message}
+              fullWidth
+              required
+            />
+          )}
         />
 
-        <TextField
-          label="Due Date"
-          type="date"
-          value={dueDate}
-          onChange={(event) => {
-            setDueDate(event.target.value);
-
-            setErrors((current) => ({
-              ...current,
-              dueDate: "",
-            }));
-          }}
-          slotProps={{
-            inputLabel: { shrink: true },
-          }}
-          error={Boolean(errors.dueDate)}
-          helperText={errors.dueDate}
-          fullWidth
-          required
+        <Controller
+          name="dueDate"
+          control={control}
+          render={({ field, fieldState: { error } }) => (
+            <TextField
+              {...field}
+              label="Due Date"
+              type="date"
+              slotProps={{
+                inputLabel: { shrink: true },
+              }}
+              error={!!error}
+              helperText={error?.message}
+              fullWidth
+              required
+            />
+          )}
         />
 
-        <TextField
-          select
-          label="Currency"
-          value={currency}
-          onChange={(event) => setCurrency(event.target.value)}
-          fullWidth
-        >
-          {["INR", "USD", "GBP", "EUR"].map((value) => (
-            <MenuItem key={value} value={value}>
-              {value}
-            </MenuItem>
-          ))}
-        </TextField>
+        <Controller
+          name="currency"
+          control={control}
+          render={({ field, fieldState: { error } }) => (
+            <TextField
+              {...field}
+              select
+              label="Currency"
+              error={!!error}
+              helperText={error?.message}
+              fullWidth
+            >
+              {["INR", "USD", "GBP", "EUR"].map((value) => (
+                <MenuItem key={value} value={value}>
+                  {value}
+                </MenuItem>
+              ))}
+            </TextField>
+          )}
+        />
       </Box>
 
       {/* CUSTOMER INFORMATION */}
@@ -848,227 +823,207 @@ if (items.length === 0) {
           Customer Information
         </Typography>
 
-        {mode === "create" && !isAddingCustomer && (
-          <Button
-            variant="outlined"
-            onClick={handleAddNewCustomer}
-          >
+        {mode === "create" && !isNewCustomer && (
+          <Button variant="outlined" onClick={handleAddNewCustomer}>
             + Add New Customer
           </Button>
         )}
       </Box>
 
-      {!isAddingCustomer ? (
+      {!isNewCustomer ? (
         <>
-          {/* CUSTOMER SELECTION */}
+          <Controller
+            name="customerId"
+            control={control}
+            render={({ field, fieldState: { error } }) => (
+              <TextField
+                {...field}
+                select
+                fullWidth
+                label="Select Customer"
+                onChange={(event) => handleCustomerChange(event.target.value)}
+                error={!!error}
+                helperText={error?.message}
+              >
+                {customers.map((customer) => (
+                  <MenuItem key={customer.id} value={customer.id}>
+                    {customer.name}
+                  </MenuItem>
+                ))}
+              </TextField>
+            )}
+          />
 
-          <TextField
-            select
-            label="Select Customer"
-            value={customerId}
-            onChange={(event) =>
-              handleCustomerChange(event.target.value)
-            }
-            error={Boolean(errors.customerId)}
-            helperText={errors.customerId}
-            fullWidth
-          >
-            {customers.map((customer) => (
-              <MenuItem key={customer.id} value={customer.id}>
-                {customer.name}
-              </MenuItem>
-            ))}
-          </TextField>
-
-          {/* SELECTED CUSTOMER DETAILS */}
-
-          {customerId &&
-            (() => {
-              const selectedCustomer = customers.find(
-                (customer) => customer.id === customerId
-              );
-
-              if (!selectedCustomer) return null;
-
-              return (
-                <Paper
-                  variant="outlined"
-                  sx={{
-                    p: 2,
-                    mt: 2,
-                    bgcolor: "background.default",
-                  }}
-                >
-                  <Typography sx={{ fontWeight: 600, mb: 2 }}>
-                    Customer Details
-                  </Typography>
-
-                  <Box
-                    sx={{
-                      display: "grid",
-                      gridTemplateColumns: {
-                        xs: "1fr",
-                        md: "1fr 1fr",
-                      },
-                      gap: 2,
-                    }}
-                  >
-                    <Box>
-                      <Typography variant="caption" color="text.secondary">
-                        Customer Name
-                      </Typography>
-                      <Typography>
-                        {selectedCustomer.name}
-                      </Typography>
-                    </Box>
-
-                    <Box>
-                      <Typography variant="caption" color="text.secondary">
-                        Email
-                      </Typography>
-                      <Typography>
-                        {selectedCustomer.email || "Not provided"}
-                      </Typography>
-                    </Box>
-
-                    <Box>
-                      <Typography variant="caption" color="text.secondary">
-                        Phone
-                      </Typography>
-                      <Typography>
-                        {selectedCustomer.phone || "Not provided"}
-                      </Typography>
-                    </Box>
-
-                    <Box>
-                      <Typography variant="caption" color="text.secondary">
-                        GST Number
-                      </Typography>
-                      <Typography>
-                        {selectedCustomer.gstNumber || "Not provided"}
-                      </Typography>
-                    </Box>
-
-                    <Box sx={{ gridColumn: "1 / -1" }}>
-                      <Typography variant="caption" color="text.secondary">
-                        Billing Address
-                      </Typography>
-                      <Typography>
-                        {selectedCustomer.billingAddress}
-                      </Typography>
-                    </Box>
-                  </Box>
-                </Paper>
-              );
-            })()}
-        </>
-      ) : (
-        <Collapse in={isAddingCustomer}>
-          <Paper
-            variant="outlined"
-            sx={{
-              p: 2,
-              borderRadius: 2,
-              bgcolor: "background.default",
-            }}
-          >
-            {/* NEW CUSTOMER HEADER */}
-
-            <Box
+          {selectedCustomer && (
+            <Paper
+              variant="outlined"
               sx={{
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "center",
-                mb: 2,
+                p: 2,
+                mt: 2,
+                bgcolor: "background.default",
               }}
             >
-              <Typography sx={{ fontWeight: 600 }}>
-                New Customer
+              <Typography sx={{ fontWeight: 600, mb: 2 }}>
+                Customer Details
               </Typography>
 
-              <Button
-                color="error"
-                size="small"
-                onClick={handleRemoveNewCustomer}
+              <Box
+                sx={{
+                  display: "grid",
+                  gridTemplateColumns: {
+                    xs: "1fr",
+                    md: "1fr 1fr",
+                  },
+                  gap: 2,
+                }}
               >
-                Remove
-              </Button>
-            </Box>
+                <Box>
+                  <Typography variant="caption" color="text.secondary">
+                    Customer Name
+                  </Typography>
+                  <Typography>{selectedCustomer.name}</Typography>
+                </Box>
 
-            {/* NEW CUSTOMER FIELDS */}
+                <Box>
+                  <Typography variant="caption" color="text.secondary">
+                    Email
+                  </Typography>
+                  <Typography>
+                    {selectedCustomer.email || "Not provided"}
+                  </Typography>
+                </Box>
 
-            <Box
-              sx={{
-                display: "grid",
-                gridTemplateColumns: {
-                  xs: "1fr",
-                  md: "1fr 1fr",
-                },
-                gap: 2,
-              }}
+                <Box>
+                  <Typography variant="caption" color="text.secondary">
+                    Phone
+                  </Typography>
+                  <Typography>
+                    {selectedCustomer.phone || "Not provided"}
+                  </Typography>
+                </Box>
+
+                <Box>
+                  <Typography variant="caption" color="text.secondary">
+                    GST Number
+                  </Typography>
+                  <Typography>
+                    {selectedCustomer.gstNumber || "Not provided"}
+                  </Typography>
+                </Box>
+
+                <Box sx={{ gridColumn: "1 / -1" }}>
+                  <Typography variant="caption" color="text.secondary">
+                    Billing Address
+                  </Typography>
+                  <Typography>{selectedCustomer.billingAddress}</Typography>
+                </Box>
+              </Box>
+            </Paper>
+          )}
+        </>
+      ) : (
+        <Paper
+          variant="outlined"
+          sx={{
+            p: 2,
+            borderRadius: 2,
+            bgcolor: "background.default",
+          }}
+        >
+          <Box
+            sx={{
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              mb: 2,
+            }}
+          >
+            <Typography sx={{ fontWeight: 600 }}>New Customer</Typography>
+
+            <Button
+              color="error"
+              size="small"
+              onClick={handleRemoveNewCustomer}
             >
-              <TextField
-                label="Customer Name"
-                required
-                value={newCustomer.name}
-                onChange={(event) =>
-                  handleNewCustomerChange("name", event.target.value)
-                }
-                error={Boolean(errors.name)}
-                helperText={errors.name}
-                fullWidth
-              />
+              Remove
+            </Button>
+          </Box>
 
-              <TextField
-                label="Email"
-                type="email"
-                value={newCustomer.email}
-                onChange={(event) =>
-                  handleNewCustomerChange("email", event.target.value)
-                }
-                error={Boolean(errors.email)}
-                helperText={errors.email}
-                fullWidth
-              />
+          <Box
+            sx={{
+              display: "grid",
+              gridTemplateColumns: {
+                xs: "1fr",
+                md: "1fr 1fr",
+              },
+              gap: 2,
+            }}
+          >
+            <Controller
+              name="newCustomer.name"
+              control={control}
+              render={({ field, fieldState: { error } }) => (
+                <TextField
+                  {...field}
+                  label="Customer Name"
+                  required
+                  error={!!error}
+                  helperText={error?.message}
+                  fullWidth
+                />
+              )}
+            />
 
-              <TextField
-                label="Phone"
-                value={newCustomer.phone}
-                onChange={(event) =>
-                  handleNewCustomerChange("phone", event.target.value)
-                }
-                fullWidth
-              />
+            <Controller
+              name="newCustomer.email"
+              control={control}
+              render={({ field, fieldState: { error } }) => (
+                <TextField
+                  {...field}
+                  label="Email"
+                  type="email"
+                  error={!!error}
+                  helperText={error?.message}
+                  fullWidth
+                />
+              )}
+            />
 
-              <TextField
-                label="GST Number"
-                value={newCustomer.gstNumber}
-                onChange={(event) =>
-                  handleNewCustomerChange("gstNumber", event.target.value)
-                }
-                fullWidth
-              />
+            <Controller
+              name="newCustomer.phone"
+              control={control}
+              render={({ field }) => (
+                <TextField {...field} label="Phone" fullWidth />
+              )}
+            />
 
-              <TextField
-                label="Billing Address"
-                required
-                value={newCustomer.billingAddress}
-                onChange={(event) =>
-                  handleNewCustomerChange(
-                    "billingAddress",
-                    event.target.value
-                  )
-                }
-                error={Boolean(errors.billingAddress)}
-                helperText={errors.billingAddress}
-                multiline
-                minRows={3}
-                fullWidth
-                sx={{ gridColumn: "1 / -1" }}
-              />
-            </Box>
-          </Paper>
-        </Collapse>
+            <Controller
+              name="newCustomer.gstNumber"
+              control={control}
+              render={({ field }) => (
+                <TextField {...field} label="GST Number" fullWidth />
+              )}
+            />
+
+            <Controller
+              name="newCustomer.billingAddress"
+              control={control}
+              render={({ field, fieldState: { error } }) => (
+                <TextField
+                  {...field}
+                  label="Billing Address"
+                  required
+                  error={!!error}
+                  helperText={error?.message}
+                  multiline
+                  minRows={3}
+                  fullWidth
+                  sx={{ gridColumn: "1 / -1" }}
+                />
+              )}
+            />
+          </Box>
+        </Paper>
       )}
 
       {/* INVOICE ITEMS */}
@@ -1092,13 +1047,17 @@ if (items.length === 0) {
         </Button>
       </Box>
 
-      {errors.items && (
+      {/* ARRAY-LEVEL VALIDATION */}
+
+      {(errors.items?.root?.message || errors.items?.message) && (
         <Alert severity="error" sx={{ mb: 2 }}>
-          {errors.items}
+          {errors.items?.root?.message || errors.items?.message}
         </Alert>
       )}
 
-      {items.length === 0 && (
+      {/* EMPTY STATE */}
+
+      {fields.length === 0 && (
         <Paper
           variant="outlined"
           sx={{
@@ -1113,29 +1072,23 @@ if (items.length === 0) {
         </Paper>
       )}
 
-      {items.map((item, index) => {
-        const lineSubtotal = item.quantity * item.unitPrice;
-        const lineTax = (lineSubtotal * item.taxRate) / 100;
-        const lineTotal = lineSubtotal + lineTax;
+      {/* INVOICE ITEM ROWS */}
 
-        // These variables exist only for this invoice item.
+      {fields.map((field, index) => {
+        const item = watchedItems[index];
+
+        if (!item) return null;
 
         const availableProducts = products.filter(
-          (product) =>
-            product.isActive || product.id === item.productId
-        ) as ProductOption[];
+          (product) => product.isActive || product.id === item.productId,
+        );
 
         const selectedProduct =
-          availableProducts.find(
-            (product) => product.id === item.productId
-          ) ?? null;
+          availableProducts.find((product) => product.id === item.productId) ??
+          null;
 
         return (
-          <Paper
-            key={item.id}
-            variant="outlined"
-            sx={{ p: 2, mb: 2 }}
-          >
+          <Paper key={field.id} variant="outlined" sx={{ p: 2, mb: 2 }}>
             {/* ITEM HEADER */}
 
             <Box
@@ -1146,14 +1099,12 @@ if (items.length === 0) {
                 mb: 2,
               }}
             >
-              <Typography sx={{ fontWeight: 600 }}>
-                Item {index + 1}
-              </Typography>
+              <Typography sx={{ fontWeight: 600 }}>Item {index + 1}</Typography>
 
               <Button
                 color="error"
                 size="small"
-                onClick={() => handleRemoveItem(item.id)}
+                onClick={() => handleRemoveItem(index)}
               >
                 Remove
               </Button>
@@ -1171,193 +1122,246 @@ if (items.length === 0) {
                 gap: 2,
               }}
             >
-              {/* PRODUCT / SERVICE AUTOCOMPLETE */}
+              {/* PRODUCT / SERVICE */}
 
-              <Autocomplete<ProductOption, false, false, true>
-                freeSolo
-                options={availableProducts}
-                value={selectedProduct}
-                inputValue={item.itemName}
-                getOptionLabel={(option) =>
-                  typeof option === "string"
-                    ? option
-                    : option.name
-                }
-                isOptionEqualToValue={(option, value) =>
-                  typeof value !== "string" &&
-                  option.id === value.id
-                }
-                onChange={(_, value) => {
-                  if (typeof value === "string") {
-                    handleItemChange(
-                      item.id,
-                      "itemName",
-                      value
-                    );
-                  } else {
-                    handleProductChange(item.id, value);
-                  }
-                }}
-                onInputChange={(_, value, reason) => {
-                  if (reason === "input" || reason === "clear") {
-                    handleItemChange(
-                      item.id,
-                      "itemName",
-                      value
-                    );
-                  }
-                }}
-                renderInput={(params) => (
-                  <TextField
-                    {...params}
-                    label="Product / Service"
-                    placeholder="Search or enter product name"
-                    fullWidth
+              <Controller
+                name={`items.${index}.itemName`}
+                control={control}
+                render={({ field: nameField, fieldState: { error } }) => (
+                  <Autocomplete<ProductOption, false, false, true>
+                    freeSolo
+                    options={availableProducts}
+                    value={selectedProduct}
+                    inputValue={nameField.value ?? ""}
+                    getOptionLabel={(option) =>
+                      typeof option === "string" ? option : option.name
+                    }
+                    isOptionEqualToValue={(option, value) =>
+                      typeof value !== "string" && option.id === value.id
+                    }
+                    onChange={(_, value) => {
+                      if (typeof value === "string") {
+                        setValue(`items.${index}.productId`, null, {
+                          shouldDirty: true,
+                        });
+
+                        nameField.onChange(value);
+                        return;
+                      }
+
+                      if (value) {
+                        handleProductSelection(index, value);
+                        return;
+                      }
+
+                      setValue(`items.${index}.productId`, null, {
+                        shouldDirty: true,
+                      });
+
+                      nameField.onChange("");
+                    }}
+                    onInputChange={(_, value, reason) => {
+                      if (reason === "input" || reason === "clear") {
+                        nameField.onChange(value);
+
+                        setValue(`items.${index}.productId`, null, {
+                          shouldDirty: true,
+                        });
+                      }
+                    }}
+                    renderInput={(params) => (
+                      <TextField
+                        {...params}
+                        label="Product / Service"
+                        placeholder="Search or enter product name"
+                        error={!!error}
+                        helperText={error?.message}
+                        fullWidth
+                      />
+                    )}
                   />
                 )}
               />
 
               {/* QUANTITY */}
 
-              <TextField
-                label="Quantity"
-                type="number"
-                value={item.quantity}
-                slotProps={{
-                  htmlInput: {
-                    min: 0.01,
-                    step: 0.01,
-                  },
-                }}
-                onChange={(event) =>
-                  handleItemChange(
-                    item.id,
-                    "quantity",
-                    Number(event.target.value)
-                  )
-                }
-                fullWidth
+              <Controller
+                name={`items.${index}.quantity`}
+                control={control}
+                render={({ field, fieldState: { error } }) => (
+                  <TextField
+                    {...field}
+                    value={field.value ?? ""}
+                    label="Quantity"
+                    type="number"
+                    slotProps={{
+                      htmlInput: {
+                        min: 0.01,
+                        step: 0.01,
+                      },
+                    }}
+                    onChange={(event) =>
+                      field.onChange(
+                        event.target.value === ""
+                          ? 0
+                          : Number(event.target.value),
+                      )
+                    }
+                    error={!!error}
+                    helperText={error?.message}
+                    fullWidth
+                  />
+                )}
               />
 
               {/* UNIT PRICE */}
 
-              <TextField
-                label="Unit Price"
-                type="number"
-                value={item.unitPrice}
-                slotProps={{
-                  htmlInput: {
-                    min: 0,
-                    step: 0.01,
-                  },
-                }}
-                onChange={(event) =>
-                  handleItemChange(
-                    item.id,
-                    "unitPrice",
-                    Number(event.target.value)
-                  )
-                }
-                fullWidth
+              <Controller
+                name={`items.${index}.unitPrice`}
+                control={control}
+                render={({ field, fieldState: { error } }) => (
+                  <TextField
+                    {...field}
+                    value={field.value ?? ""}
+                    label="Unit Price"
+                    type="number"
+                    slotProps={{
+                      htmlInput: {
+                        min: 0,
+                        step: 0.01,
+                      },
+                    }}
+                    onChange={(event) =>
+                      field.onChange(
+                        event.target.value === ""
+                          ? 0
+                          : Number(event.target.value),
+                      )
+                    }
+                    error={!!error}
+                    helperText={error?.message}
+                    fullWidth
+                  />
+                )}
               />
 
-              {/* TAX */}
+              {/* TAX RATE */}
 
-              <TextField
-                label="Tax Rate (%)"
-                type="number"
-                value={item.taxRate}
-                slotProps={{
-                  htmlInput: {
-                    min: 0,
-                    max: 100,
-                    step: 0.01,
-                  },
-                }}
-                onChange={(event) =>
-                  handleItemChange(
-                    item.id,
-                    "taxRate",
-                    Number(event.target.value)
-                  )
-                }
-                fullWidth
+              <Controller
+                name={`items.${index}.taxRate`}
+                control={control}
+                render={({ field, fieldState: { error } }) => (
+                  <TextField
+                    {...field}
+                    value={field.value ?? ""}
+                    label="Tax Rate (%)"
+                    type="number"
+                    slotProps={{
+                      htmlInput: {
+                        min: 0,
+                        max: 100,
+                        step: 0.01,
+                      },
+                    }}
+                    onChange={(event) =>
+                      field.onChange(
+                        event.target.value === ""
+                          ? 0
+                          : Number(event.target.value),
+                      )
+                    }
+                    error={!!error}
+                    helperText={error?.message}
+                    fullWidth
+                  />
+                )}
               />
 
               {/* ACCOUNT CODE */}
 
-              <TextField
-                label="Account Code"
-                value={item.accountCode}
-                onChange={(event) =>
-                  handleItemChange(
-                    item.id,
-                    "accountCode",
-                    event.target.value
-                  )
-                }
-                fullWidth
+              <Controller
+                name={`items.${index}.accountCode`}
+                control={control}
+                render={({ field, fieldState: { error } }) => (
+                  <TextField
+                    {...field}
+                    label="Account Code"
+                    error={!!error}
+                    helperText={error?.message}
+                    fullWidth
+                  />
+                )}
               />
 
               {/* ITEM TYPE */}
 
-              <TextField
-                select
-                label="Item Type"
-                value={item.itemType}
-                onChange={(event) =>
-                  handleItemTypeChange(
-                    item.id,
-                    event.target.value
-                  )
-                }
-                fullWidth
-              >
-                <MenuItem value={1}>Product</MenuItem>
-                <MenuItem value={2}>Service</MenuItem>
-              </TextField>
+              <Controller
+                name={`items.${index}.itemType`}
+                control={control}
+                render={({ field, fieldState: { error } }) => (
+                  <TextField
+                    select
+                    label="Item Type"
+                    value={field.value}
+                    onChange={(event) =>
+                      field.onChange(Number(event.target.value))
+                    }
+                    error={!!error}
+                    helperText={error?.message}
+                    fullWidth
+                  >
+                    <MenuItem value={1}>Product</MenuItem>
+                    <MenuItem value={2}>Service</MenuItem>
+                  </TextField>
+                )}
+              />
 
               {/* DESCRIPTION */}
 
-              <TextField
-                label="Description"
-                value={item.description}
-                onChange={(event) =>
-                  handleItemChange(
-                    item.id,
-                    "description",
-                    event.target.value
-                  )
-                }
-                fullWidth
-                multiline
-                minRows={2}
-                sx={{
-                  gridColumn: {
-                    xs: "auto",
-                    md: "1 / -1",
-                  },
-                }}
+              <Controller
+                name={`items.${index}.description`}
+                control={control}
+                render={({ field, fieldState: { error } }) => (
+                  <TextField
+                    {...field}
+                    label="Description"
+                    error={!!error}
+                    helperText={error?.message}
+                    fullWidth
+                    multiline
+                    minRows={2}
+                    sx={{
+                      gridColumn: {
+                        xs: "auto",
+                        md: "1 / -1",
+                      },
+                    }}
+                  />
+                )}
               />
             </Box>
 
-            {/* LINE TOTAL */}
+            {/* INDIVIDUAL ITEM TOTALS */}
 
             <Box
               sx={{
                 display: "flex",
                 justifyContent: "flex-end",
+                gap: 3,
                 mt: 2,
+                flexWrap: "wrap",
               }}
             >
-              <Typography variant="body2" color="text.secondary">
-                Subtotal: {formatCurrency(lineSubtotal, currency)}
-                {" | "}
-                Tax: {formatCurrency(lineTax, currency)}
-                {" | "}
-                <strong>
-                  Total: {formatCurrency(lineTotal, currency)}
-                </strong>
+              <Typography variant="body2">
+                Subtotal: {formatCurrency(subTotal, currency)}
+              </Typography>
+
+              <Typography variant="body2">
+                Tax: {formatCurrency(taxAmount, currency)}
+              </Typography>
+
+              <Typography sx={{ fontWeight: 600 }}>
+                Total: {formatCurrency(totalAmount, currency)}
               </Typography>
             </Box>
           </Paper>
@@ -1382,13 +1386,9 @@ if (items.length === 0) {
               mb: 1,
             }}
           >
-            <Typography color="text.secondary">
-              Subtotal
-            </Typography>
+            <Typography color="text.secondary">Subtotal</Typography>
 
-            <Typography>
-              {formatCurrency(subTotal, currency)}
-            </Typography>
+            <Typography>{formatCurrency(subTotal, currency)}</Typography>
           </Box>
 
           <Box
@@ -1398,13 +1398,9 @@ if (items.length === 0) {
               mb: 1,
             }}
           >
-            <Typography color="text.secondary">
-              Tax
-            </Typography>
+            <Typography color="text.secondary">Tax</Typography>
 
-            <Typography>
-              {formatCurrency(taxAmount, currency)}
-            </Typography>
+            <Typography>{formatCurrency(taxAmount, currency)}</Typography>
           </Box>
 
           <Divider sx={{ my: 1.5 }} />
@@ -1415,11 +1411,9 @@ if (items.length === 0) {
               justifyContent: "space-between",
             }}
           >
-            <Typography sx={{ fontWeight: 700 }}>
-              Total
-            </Typography>
+            <Typography sx={{ fontWeight: 700 }}>Total</Typography>
 
-            <Typography variant="h6" sx={{ fontWeight: 700 }}>
+            <Typography sx={{ fontWeight: 700 }}>
               {formatCurrency(totalAmount, currency)}
             </Typography>
           </Box>
@@ -1434,14 +1428,21 @@ if (items.length === 0) {
         Additional Information
       </Typography>
 
-      <TextField
-        label="Notes"
-        value={notes}
-        onChange={(event) => setNotes(event.target.value)}
-        multiline
-        rows={3}
-        fullWidth
-        placeholder="Add any additional notes for this invoice..."
+      <Controller
+        name="notes"
+        control={control}
+        render={({ field, fieldState: { error } }) => (
+          <TextField
+            {...field}
+            label="Notes"
+            error={!!error}
+            helperText={error?.message}
+            multiline
+            rows={3}
+            fullWidth
+            placeholder="Add any additional notes for this invoice..."
+          />
+        )}
       />
 
       {/* SUBMISSION ERROR */}
@@ -1467,7 +1468,7 @@ if (items.length === 0) {
         <Button
           variant="outlined"
           onClick={onCancel}
-          disabled={createInvoiceMutation.isPending}
+          disabled={createInvoiceMutation.isPending || isSubmitting}
         >
           Cancel
         </Button>
@@ -1475,8 +1476,9 @@ if (items.length === 0) {
         {mode === "create" && (
           <Button
             variant="outlined"
-            onClick={() => handleSubmit("new")}
-            disabled={createInvoiceMutation.isPending}
+            type="button"
+            onClick={handleInvoiceSubmit("new")}
+            disabled={createInvoiceMutation.isPending || isSubmitting}
           >
             Save & New
           </Button>
@@ -1484,12 +1486,11 @@ if (items.length === 0) {
 
         <Button
           variant="contained"
-          onClick={() => handleSubmit("list")}
-          disabled={
-            createInvoiceMutation.isPending || mode === "edit"
-          }
+          type="button"
+          onClick={handleInvoiceSubmit("list")}
+          disabled={createInvoiceMutation.isPending || isSubmitting}
         >
-          {createInvoiceMutation.isPending
+          {createInvoiceMutation.isPending || isSubmitting
             ? "Saving..."
             : mode === "create"
               ? "Save Invoice"

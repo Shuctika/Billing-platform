@@ -22,6 +22,7 @@ import NavigateNextRoundedIcon from "@mui/icons-material/NavigateNextRounded";
 import LayersRoundedIcon from "@mui/icons-material/LayersRounded";
 
 import { Link as RouterLink, Outlet, useLocation } from "react-router-dom";
+import { useCompanies } from "../../features/companies/hooks/useCompanies";
 
 const DRAWER_WIDTH = 256;
 
@@ -38,17 +39,120 @@ const navigationItems = [
   },
 ];
 
+
+const getBreadcrumbs = (
+  pathname: string,
+  companyName?: string
+) => {
+  const segments = pathname.split("/").filter(Boolean);
+
+  const breadcrumbs = [
+    {
+      label: "Workspace",
+      path: "/",
+    },
+  ];
+
+  if (segments[0] === "companies") {
+    breadcrumbs.push({
+      label: "Companies",
+      path: "/companies",
+    });
+
+    const companyId = segments[1];
+
+    if (companyId) {
+      breadcrumbs.push({
+        label: companyName || "Company",
+        path: `/companies/${companyId}/profile`,
+      });
+    }
+
+    if (segments[2] === "profile") {
+      breadcrumbs.push({
+        label: "Company Profile",
+        path: pathname,
+      });
+    }
+
+    if (segments[2] === "sales") {
+      breadcrumbs.push({
+        label: "Sales",
+        path: `/companies/${companyId}/sales`,
+      });
+
+      const section = segments[3];
+
+      if (section === "invoices") {
+        breadcrumbs.push({
+          label: "Invoices",
+          path: `/companies/${companyId}/sales/invoices`,
+        });
+
+        if (segments[4] === "new") {
+          breadcrumbs.push({
+            label: "Create Invoice",
+            path: pathname,
+          });
+        } else if (segments[5] === "edit") {
+          breadcrumbs.push({
+            label: "Edit Invoice",
+            path: pathname,
+          });
+        }
+      }
+
+      if (section === "receipts") {
+        breadcrumbs.push({
+          label: "Receipts",
+          path: pathname,
+        });
+      }
+
+      if (section === "products") {
+        breadcrumbs.push({
+          label: "Products",
+          path: pathname,
+        });
+      }
+
+      if (section === "payments") {
+        breadcrumbs.push({
+          label: "Payments",
+          path: pathname,
+        });
+      }
+    }
+  } else if (pathname === "/") {
+    breadcrumbs.push({
+      label: "Dashboard",
+      path: "/",
+    });
+  }
+
+  return breadcrumbs;
+};
+
+
 const AppLayout = () => {
   const location = useLocation();
 
-  const isSalesPage = location.pathname.includes("/sales");
-  const isCompaniesPage = location.pathname.startsWith("/companies");
+  const { data: companies = [] } = useCompanies();
 
-  const pageTitle = isSalesPage
-    ? "Sales Management"
-    : isCompaniesPage
-      ? "Companies"
-      : "Dashboard";
+  const segments = location.pathname.split("/").filter(Boolean);
+  const companyId =
+    segments[0] === "companies" ? segments[1] : undefined;
+
+  const company = companies.find(
+    (item) => item.id === companyId
+  );
+
+  const breadcrumbs = getBreadcrumbs(
+    location.pathname,
+    company?.name
+  );
+
+  const pageTitle = breadcrumbs[breadcrumbs.length - 1].label;
 
   return (
     <Box sx={{ display: "flex", minHeight: "100vh", bgcolor: "#F5F7FA" }}>
@@ -198,15 +302,30 @@ const AppLayout = () => {
 
               <Breadcrumbs
                 separator={<NavigateNextRoundedIcon sx={{ fontSize: 15 }} />}
-                sx={{ mt: 0.3 }}
-              >
-                <Typography sx={{fontSize:12}}color="text.secondary">
-                  Workspace
-                </Typography>
-                <Typography sx={{fontSize:12}}color="#344054">
-                  {pageTitle}
-                </Typography>
-              </Breadcrumbs>
+                sx={{ mt: 0.3 }}>
+  {breadcrumbs.map((breadcrumb, index) => {
+    const isLast = index === breadcrumbs.length - 1;
+
+    return (
+      <Typography
+        key={breadcrumb.path}
+        component={isLast ? "span" : RouterLink}
+        to={isLast ? undefined : breadcrumb.path}
+        sx={{
+          fontSize: 12,
+          color: isLast ? "#344054" : "text.secondary",
+          textDecoration: "none",
+          fontWeight: isLast ? 600 : 400,
+          "&:hover": {
+            textDecoration: isLast ? "none" : "underline",
+          },
+        }}
+      >
+        {breadcrumb.label}
+      </Typography>
+    );
+  })}
+</Breadcrumbs>
             </Box>
 
             <Box sx={{ display: "flex", alignItems: "center", gap: 2 }}>

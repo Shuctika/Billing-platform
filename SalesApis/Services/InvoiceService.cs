@@ -1,6 +1,7 @@
 ﻿using System.Security.Cryptography;
 using MongoDB.Bson;
 using SalesApis.enums;
+using SalesApis.Repository;
 using SalesApis.Repository.Interfaces;
 
 public class InvoiceService(
@@ -162,7 +163,6 @@ public class InvoiceService(
             companyId,
             invoiceId
         );
-
         return invoice == null
             ? null
             : MapToDto(invoice);
@@ -193,7 +193,6 @@ public class InvoiceService(
         invoice.CustomerName = customer.Name;
         invoice.BillingAddress = customer.BillingAddress;
         invoice.CustomerGstNumber = customer.GstNumber;
-
         invoice.PurchaseDate = dto.PurchaseDate!.Value.Date;
         invoice.DueDate = dto.DueDate!.Value.Date;
 
@@ -247,7 +246,6 @@ public class InvoiceService(
             invoiceId,
             dto.Version
         );
-
         ValidateObjectId(itemId, nameof(itemId));
 
         var item = invoice.Items
@@ -274,18 +272,30 @@ public class InvoiceService(
         }
 
         // Check whether the product has changed
+        bool hasProductId = !string.IsNullOrWhiteSpace(dto.ProductId);
+        bool productChanged =
+    (!string.IsNullOrWhiteSpace(dto.ProductId) &&
+     dto.ProductId != item.ProductId)
+    ||
+    (string.IsNullOrWhiteSpace(dto.ProductId) &&
+     (
+         !string.Equals(
+             dto.ProductName?.Trim(),
+             item.ItemName?.Trim(),
+             StringComparison.OrdinalIgnoreCase
+         )
+         ||
+         dto.ItemType != item.ItemType
+     ));
 
-        bool hasProductId =
-            !string.IsNullOrWhiteSpace(dto.ProductId);
+        if (productChanged)
+        {
+            var product = await ResolveProductAsync(companyId, dto);
 
-        bool productChanged = hasProductId
-            ? dto.ProductId != item.ProductId
-            : !string.IsNullOrWhiteSpace(dto.ProductName)
-              && !string.Equals(
-                  dto.ProductName.Trim(),
-                  item.ItemName.Trim(),
-                  StringComparison.OrdinalIgnoreCase
-              );
+            item.ProductId = product.Id;
+            item.ItemName = product.Name;
+            item.ItemType = product.ItemType;
+        }
 
         if (productChanged)
         {
@@ -298,23 +308,13 @@ public class InvoiceService(
             item.ItemName = product.Name;
             item.ItemType = product.ItemType;
         }
-
-        // Update invoice-specific values
-
         item.Description = dto.Description?.Trim();
-
         item.AccountCode = dto.AccountCode.Trim();
-
         item.Quantity = dto.Quantity;
-
         item.UnitPrice = dto.UnitPrice;
-
         item.TaxRate = dto.TaxRate;
-
         // Recalculate amounts
-
         CalculateInvoiceTotals(invoice);
-
         return await SaveInvoiceAsync(
             invoice,
             dto.Version
@@ -331,20 +331,16 @@ public class InvoiceService(
             invoiceId,
             version
         );
-
         ValidateObjectId(itemId, nameof(itemId));
-
         var item = invoice.Items.FirstOrDefault(
             x => x.Id == itemId
         );
-
         if (item == null)
         {
             throw new KeyNotFoundException(
                 "Invoice item not found."
             );
         }
-
         if (invoice.Items.Count == 1)
         {
             throw new InvalidOperationException(
@@ -399,31 +395,27 @@ public class InvoiceService(
     string invoiceId,
     int version)
     {
-        var invoice = await GetEditableInvoiceAsync(
+        var invoice = await GetInvoiceOrThrowAsync(
             companyId,
-            invoiceId,
-            version
+            invoiceId
         );
 
-        if (invoice.TotalAmount <= 0)
+        ValidateVersion(invoice, version);
+
+        if (invoice.InvoiceStatus != InvoiceStatus.Draft)
         {
             throw new InvalidOperationException(
-                "Invoice total must be greater than zero."
+                "Only draft invoices can be issued."
             );
         }
 
         invoice.InvoiceStatus = InvoiceStatus.Issued;
-        invoice.PublicLinkActive = true;
-        if (string.IsNullOrWhiteSpace(invoice.PublicToken))
-        {
-            invoice.PublicToken = GeneratePublicToken();
-        }
+
         return await SaveInvoiceAsync(
             invoice,
             version
         );
     }
-
     public async Task<InvoiceResponseDto> CancelAsync(
     string companyId,
     string invoiceId,
@@ -624,8 +616,6 @@ public class InvoiceService(
             );
         }
     }
-
-
     private async Task<Invoice> GetEditableInvoiceAsync(
     string companyId,
     string invoiceId,

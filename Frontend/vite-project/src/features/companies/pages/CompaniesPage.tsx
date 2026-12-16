@@ -1,4 +1,3 @@
-
 import { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 
@@ -7,7 +6,6 @@ import {
   Box,
   Button,
   Chip,
-  IconButton,
   InputAdornment,
   Paper,
   Table,
@@ -17,15 +15,12 @@ import {
   TableHead,
   TableRow,
   TextField,
-  Tooltip,
   Typography,
 } from "@mui/material";
 
 import AddRoundedIcon from "@mui/icons-material/AddRounded";
 import SearchRoundedIcon from "@mui/icons-material/SearchRounded";
-import EditRoundedIcon from "@mui/icons-material/EditRounded";
 import BusinessRoundedIcon from "@mui/icons-material/BusinessRounded";
-import ArrowForwardRoundedIcon from "@mui/icons-material/ArrowForwardRounded";
 
 import { useCompanies } from "../hooks/useCompanies";
 import CreateCompanyDialog from "../pages/CreateCompanyDialog";
@@ -44,11 +39,9 @@ const CompaniesPage = () => {
     const searchValue = search.trim().toLowerCase();
 
     return companies.filter((company) =>
-      [
-        company.name,
-        company.companyCode,
-        company.email,
-      ].some((value) => value?.toLowerCase().includes(searchValue))
+      [company.name, company.companyCode, company.email].some((value) =>
+        value?.toLowerCase().includes(searchValue),
+      ),
     );
   }, [companies, search]);
 
@@ -87,11 +80,11 @@ const CompaniesPage = () => {
         }}
       >
         <Box>
-          <Typography variant="h5" sx={{fontWeight:700,color:"#172B4D"}}>
+          <Typography variant="h5" sx={{ fontWeight: 700, color: "#172B4D" }}>
             Companies
           </Typography>
 
-          <Typography color="text.secondary" sx={{fontSize:14, mt: 0.5 }}>
+          <Typography color="text.secondary" sx={{ fontSize: 14, mt: 0.5 }}>
             Manage your registered companies and their sales operations.
           </Typography>
         </Box>
@@ -125,8 +118,14 @@ const CompaniesPage = () => {
       >
         {[
           { label: "Total Companies", value: companies.length },
-          { label: "Active Companies", value: companies.filter((c) => c.isActive).length },
-          { label: "Inactive Companies", value: companies.filter((c) => !c.isActive).length },
+          {
+            label: "Active Companies",
+            value: companies.filter((c) => c.isActive).length,
+          },
+          {
+            label: "Inactive Companies",
+            value: companies.filter((c) => !c.isActive).length,
+          },
         ].map((item) => (
           <Paper
             key={item.label}
@@ -137,11 +136,12 @@ const CompaniesPage = () => {
               borderRadius: 2.5,
             }}
           >
-            <Typography sx={{fontSize:13}}color="text.secondary">
+            <Typography sx={{ fontSize: 13 }} color="text.secondary">
               {item.label}
             </Typography>
 
-            <Typography sx={{fontSize:26,fontWeight:700,mt: 0.5}}
+            <Typography
+              sx={{ fontSize: 26, fontWeight: 700, mt: 0.5 }}
               color="#172B4D"
             >
               {item.value}
@@ -170,10 +170,10 @@ const CompaniesPage = () => {
           }}
         >
           <Box>
-            <Typography sx={{fontWeight:700}}color="#172B4D">
+            <Typography sx={{ fontWeight: 700 }} color="#172B4D">
               All Companies
             </Typography>
-            <Typography color="text.secondary" sx={{ mt: 0.3,fontWeight:12 }}>
+            <Typography color="text.secondary" sx={{ mt: 0.3, fontWeight: 12 }}>
               {filteredCompanies.length} companies found
             </Typography>
           </Box>
@@ -203,23 +203,27 @@ const CompaniesPage = () => {
           <Table>
             <TableHead>
               <TableRow sx={{ bgcolor: "#F8FAFC" }}>
-                {["Company", "Company Code", "Email", "Phone", "Status", "Actions"].map(
-                  (heading) => (
-                    <TableCell
-                      key={heading}
-                      sx={{
-                        color: "#667085",
-                        fontSize: 12,
-                        fontWeight: 700,
-                        whiteSpace: "nowrap",
-                        py: 1.8,
-                      }}
-                      align={heading === "Actions" ? "right" : "left"}
-                    >
-                      {heading}
-                    </TableCell>
-                  )
-                )}
+                {[
+                  "Company",
+                  "Company Code",
+                  "Email",
+                  "Phone",
+                  "Status"
+                ].map((heading) => (
+                  <TableCell
+                    key={heading}
+                    sx={{
+                      color: "#667085",
+                      fontSize: 12,
+                      fontWeight: 700,
+                      whiteSpace: "nowrap",
+                      py: 1.8,
+                    }}
+                    align={heading === "Actions" ? "right" : "left"}
+                  >
+                    {heading}
+                  </TableCell>
+                ))}
               </TableRow>
             </TableHead>
 
@@ -231,7 +235,9 @@ const CompaniesPage = () => {
                   sx={{ "&:last-child td": { borderBottom: 0 } }}
                 >
                   <TableCell sx={{ py: 2 }}>
-                    <Box sx={{ display: "flex", alignItems: "center", gap: 1.5 }}>
+                    <Box
+                      sx={{ display: "flex", alignItems: "center", gap: 1.5 }}
+                    >
                       <Avatar
                         variant="rounded"
                         sx={{
@@ -244,7 +250,22 @@ const CompaniesPage = () => {
                         <BusinessRoundedIcon fontSize="small" />
                       </Avatar>
 
-                      <Typography sx={{fontWeight:600,fontSize:13}}color="#172B4D">
+                      <Typography
+                        sx={{
+                          fontWeight: 600,
+                          fontSize: 13,
+                          color: company.isActive ? "#172B4D" : "text.disabled",
+                          cursor: company.isActive ? "pointer" : "default",
+                          "&:hover": company.isActive
+                            ? { textDecoration: "underline" }
+                            : {},
+                        }}
+                        onClick={() => {
+                          if (company.isActive) {
+                            handleOpenSales(company.id);
+                          }
+                        }}
+                      >
                         {company.name}
                       </Typography>
                     </Box>
@@ -270,34 +291,6 @@ const CompaniesPage = () => {
                       sx={{ fontWeight: 600, fontSize: 11 }}
                     />
                   </TableCell>
-
-                  <TableCell align="right">
-                    <Tooltip title="Edit company">
-                      <IconButton
-                        size="small"
-                        onClick={() => setSelectedCompany(company)}
-                        sx={{ color: "#667085" }}
-                      >
-                        <EditRoundedIcon fontSize="small" />
-                      </IconButton>
-                    </Tooltip>
-
-                    <Tooltip title="Open sales">
-                      <span>
-                        <IconButton
-                          size="small"
-                          disabled={!company.isActive}
-                          onClick={() => handleOpenSales(company.id)}
-                          sx={{
-                            ml: 0.5,
-                            color: "#244B87",
-                          }}
-                        >
-                          <ArrowForwardRoundedIcon fontSize="small" />
-                        </IconButton>
-                      </span>
-                    </Tooltip>
-                  </TableCell>
                 </TableRow>
               ))}
 
@@ -308,11 +301,14 @@ const CompaniesPage = () => {
                       sx={{ fontSize: 38, color: "#98A2B3", mb: 1 }}
                     />
 
-                    <Typography sx={{fontWeight:600}}color="#344054">
+                    <Typography sx={{ fontWeight: 600 }} color="#344054">
                       No companies found
                     </Typography>
 
-                    <Typography color="text.secondary" sx={{ mt: 0.5,fontSize:13 }}>
+                    <Typography
+                      color="text.secondary"
+                      sx={{ mt: 0.5, fontSize: 13 }}
+                    >
                       Try another search or create a new company.
                     </Typography>
                   </TableCell>

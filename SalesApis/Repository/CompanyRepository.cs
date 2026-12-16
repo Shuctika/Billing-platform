@@ -6,9 +6,7 @@ namespace SalesApis.Repository
 {
     public class CompanyRepository(MongoDbContext context) : ICompanyRepository
     {
-        private readonly IMongoCollection<Company> _companies = context.Companies;
-        
-
+        private readonly IMongoCollection<Company> _companies = context.Companies;   
         public async Task CreateCompanyAsync(Company company)
         {
             await _companies.InsertOneAsync(company);

@@ -100,7 +100,13 @@ public class Invoice : TenantEntity
 
     [BsonElement("version")]
     public int Version { get; set; } = 1;
+    [BsonElement("issuedAt")]
+    [BsonIgnoreIfNull]
+    public DateTime? IssuedAt { get; set; }
 
+    [BsonElement("cancelledAt")]
+    [BsonIgnoreIfNull]
+    public DateTime? CancelledAt { get; set; }
     public void RecalculatePayment()
     {
         PaidAmount = Math.Round(Items.Sum(i => i.PaidAmount), 2);

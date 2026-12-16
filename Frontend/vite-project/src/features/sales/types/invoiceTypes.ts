@@ -1,3 +1,4 @@
+
 import type { CreateCustomerDto } from "./customerTypes";
 import type { ItemType } from "./productTypes";
 
@@ -20,6 +21,23 @@ export interface CreateInvoiceDto {
   currency: string;
   items: CreateInvoiceItemDto[];
   notes?: string;
+}
+
+export interface UpdateInvoiceDto {
+  customerId: string;
+  purchaseDate: string;
+  dueDate: string;
+  currency: string;
+  notes?: string;
+  version: number;
+}
+
+export interface AddInvoiceItemDto extends CreateInvoiceItemDto {
+  version: number;
+}
+
+export interface UpdateInvoiceItemDto extends CreateInvoiceItemDto {
+  version: number;
 }
 
 export interface InvoiceItemResponse {
@@ -67,18 +85,8 @@ export interface InvoiceResponse {
   publicLinkActive: boolean;
 }
 
-export interface CreateInvoiceDto {
-  customerId?: string;
-  newCustomer?: CreateCustomerDto;
-  purchaseDate: string;
-  dueDate: string;
-  currency: string;
-  items: CreateInvoiceItemDto[];
-  notes?: string;
-}
-
 export interface InvoiceItemForm {
-  id: string;
+  invoiceItemId: string;
   productId: string | null;
   itemName: string;
   itemType: ItemType;

@@ -1,4 +1,3 @@
-
 import { useEffect } from "react";
 
 import {
@@ -46,11 +45,7 @@ const CreateCompanyDialog = ({ open, onClose, company }: Props) => {
   const isEditing = Boolean(company);
   const isPending = createMutation.isPending || updateMutation.isPending;
 
-  const {
-    control,
-    handleSubmit,
-    reset,
-  } = useForm<CompanyFormData>({
+  const { control, handleSubmit, reset } = useForm<CompanyFormData>({
     resolver: zodResolver(companySchema),
     defaultValues: {
       name: "",
@@ -84,7 +79,7 @@ const CreateCompanyDialog = ({ open, onClose, company }: Props) => {
           companyId: company.id,
           data: updateData,
         },
-        { onSuccess: onClose }
+        { onSuccess: onClose },
       );
     } else {
       createMutation.mutate(data, { onSuccess: onClose });
@@ -114,12 +109,22 @@ const CreateCompanyDialog = ({ open, onClose, company }: Props) => {
         },
       }}
     >
-      <DialogTitle sx={{ px: 3, pt: 3, pb: 2 }}>
-        <Typography variant="h6" sx={{fontWeight:700}}color="#172B4D">
+      <DialogTitle component="div" sx={{ px: 3, pt: 3, pb: 2 }}>
+        <Typography
+          variant="h6"
+          component="h2"
+          sx={{ fontWeight: 700 }}
+          color="#172B4D"
+        >
           {isEditing ? "Edit Company" : "Create Company"}
         </Typography>
 
-        <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+        <Typography
+          variant="body2"
+          component="p"
+          color="text.secondary"
+          sx={{ mt: 0.5 }}
+        >
           {isEditing
             ? "Update your company information."
             : "Add a company to manage its sales operations."}

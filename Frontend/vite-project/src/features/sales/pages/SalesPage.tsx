@@ -1,11 +1,9 @@
 
-import { useSearchParams, useParams } from "react-router-dom";
 import {
   Box,
   Paper,
   Tabs,
   Tab,
-  Typography,
 } from "@mui/material";
 
 import ReceiptLongRoundedIcon from "@mui/icons-material/ReceiptLongRounded";
@@ -14,43 +12,67 @@ import Inventory2RoundedIcon from "@mui/icons-material/Inventory2Rounded";
 import DescriptionRoundedIcon from "@mui/icons-material/DescriptionRounded";
 import CreditScoreRoundedIcon from "@mui/icons-material/CreditScoreRounded";
 
-import Products from "../components/Products";
-import Invoices from "../components/Invoices";
-import Payments from "../../companies/pages/Payments";
-import Receipts from "../components/Receipts";
+import {
+  Outlet,
+  useLocation,
+  useNavigate,
+  useParams,
+} from "react-router-dom";
 
 const tabs = [
-  { value: "invoices", label: "Invoices", icon: <DescriptionRoundedIcon /> },
-  { value: "receipts", label: "Receipts", icon: <ReceiptLongRoundedIcon /> },
-  { value: "payments", label: "Payments", icon: <PaymentsRoundedIcon /> },
-  { value: "products", label: "Products", icon: <Inventory2RoundedIcon /> },
-  { value: "credit-notes", label: "Credit Notes", icon: <CreditScoreRoundedIcon />, comingSoon: true },
+  {
+    value: "invoices",
+    label: "Invoices",
+    icon: <DescriptionRoundedIcon />,
+  },
+  {
+    value: "receipts",
+    label: "Receipts",
+    icon: <ReceiptLongRoundedIcon />,
+  },
+  {
+    value: "payments",
+    label: "Payments",
+    icon: <PaymentsRoundedIcon />,
+  },
+  {
+    value: "products",
+    label: "Products",
+    icon: <Inventory2RoundedIcon />,
+  },
+  {
+    value: "credit-notes",
+    label: "Credit Notes",
+    icon: <CreditScoreRoundedIcon />,
+    comingSoon: true,
+  },
 ];
 
 const SalesPage = () => {
   const { companyId } = useParams<{ companyId: string }>();
-  const [searchParams, setSearchParams] = useSearchParams();
-
-  const requestedTab = searchParams.get("tab") ?? "invoices";
-
-  const activeTab = tabs.some(
-    (tab) => tab.value === requestedTab && !tab.comingSoon
-  )
-    ? requestedTab
-    : "invoices";
-
-  const handleTabChange = (_: React.SyntheticEvent, newValue: string) => {
-    setSearchParams({ tab: newValue });
-  };
+  const location = useLocation();
+  const navigate = useNavigate();
 
   if (!companyId) {
-    return <Typography color="error">Company ID is missing.</Typography>;
+    return <p>Company ID is missing.</p>;
   }
+
+  const basePath = `/companies/${companyId}/sales`;
+
+  const activeTab =
+    tabs.find((tab) =>
+      location.pathname.startsWith(`${basePath}/${tab.value}`)
+    )?.value ?? "invoices";
+
+  const handleTabChange = (
+    _: React.SyntheticEvent,
+    newValue: string
+  ) => {
+    navigate(`${basePath}/${newValue}`);
+  };
 
   return (
     <Box>
-
-      {/* Sales navigation */}
       <Paper
         elevation={0}
         sx={{
@@ -89,7 +111,11 @@ const SalesPage = () => {
             <Tab
               key={tab.value}
               value={tab.value}
-              label={tab.comingSoon ? `${tab.label} · Soon` : tab.label}
+              label={
+                tab.comingSoon
+                  ? `${tab.label} · Soon`
+                  : tab.label
+              }
               icon={tab.icon}
               iconPosition="start"
               disabled={tab.comingSoon}
@@ -97,12 +123,8 @@ const SalesPage = () => {
           ))}
         </Tabs>
 
-        {/* Tab content */}
         <Box sx={{ p: { xs: 2, md: 3 }, bgcolor: "#FFFFFF" }}>
-          {activeTab === "invoices" && <Invoices companyId={companyId} />}
-          {activeTab === "receipts" && <Receipts companyId={companyId} />}
-          {activeTab === "payments" && <Payments companyId={companyId} />}
-          {activeTab === "products" && <Products companyId={companyId} />}
+          <Outlet />
         </Box>
       </Paper>
     </Box>

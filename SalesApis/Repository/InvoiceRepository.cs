@@ -177,7 +177,8 @@ public class InvoiceRepository(
             .Set(x => x.PaidAmount, invoice.PaidAmount)
 
             .Set(x => x.PaymentStatus,invoice.PaymentStatus)
-
+            .Set(x => x.InvoiceNumber, invoice.InvoiceNumber)
+            .Set(x => x.IssuedAt, invoice.IssuedAt)
             .Set(x => x.UpdatedAt, now)
 
             .Inc(x => x.Version, 1);
